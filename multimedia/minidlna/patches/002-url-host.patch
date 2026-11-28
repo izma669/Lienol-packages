@@ -1,0 +1,174 @@
+diff -ruN mdorig/upnphttp.c mdnew/upnphttp.c
+--- mdorig/upnphttp.c	2023-05-31 16:25:59.000000000 +0800
++++ mdnew/upnphttp.c	2026-11-28 13:03:17.311267873 +0800
+@@ -1,3 +1,4 @@
++extern void set_req_host(const char *, int);
+ /* MiniDLNA project
+  *
+  * http://sourceforge.net/projects/minidlna/
+@@ -674,6 +675,7 @@
+ {
+ 	if((h->req_buflen - h->req_contentoff) >= h->req_contentlen)
+ 	{
++		set_req_host(h->req_Host, h->req_HostLen);
+ 		if(h->req_soapAction)
+ 		{
+ 			/* we can process the request */
+diff -ruN mdorig/upnpsoap.c mdnew/upnpsoap.c
+--- mdorig/upnpsoap.c	2023-05-31 16:25:59.000000000 +0800
++++ mdnew/upnpsoap.c	2026-11-28 13:03:17.311267873 +0800
+@@ -66,6 +66,27 @@
+ #include "utils.h"
+ #include "upnphttp.h"
+ #include "upnpsoap.h"
++
++/* ==== patch: URL host from HTTP Host header ==== */
++char g_req_host[160];
++void set_req_host(const char *host, int len)
++{
++	if (host && len > 0 && len < (int)sizeof(g_req_host)) {
++		memcpy(g_req_host, host, len);
++		g_req_host[len] = 0;
++	} else {
++		g_req_host[0] = 0;
++	}
++}
++
++static const char *url_host(void)
++{
++	static char fallback[80];
++	if (g_req_host[0])
++		return g_req_host;
++	snprintf(fallback, sizeof(fallback), "%s:%d", lan_addr[0].str, runtime_vars.port);
++	return fallback;
++}
+ #include "containers.h"
+ #include "upnpreplyparse.h"
+ #include "getifaddr.h"
+@@ -751,10 +772,10 @@
+ 	}
+ 	strcatf(args->str, "protocolInfo=\"http-get:*:image/jpeg:"
+ 	                          "DLNA.ORG_PN=%s;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=%08X%024X\"&gt;"
+-	                          "http://%s:%d/Resized/%s.jpg?width=%d,height=%d"
++	                          "http://%s/Resized/%s.jpg?width=%d,height=%d"
+ 	                          "&lt;/res&gt;",
+ 	                          dlna_pn, DLNA_FLAG_DLNA_V1_5|DLNA_FLAG_HTTP_STALLING|DLNA_FLAG_TM_B|DLNA_FLAG_TM_I, 0,
+-	                          lan_addr[args->iface].str, runtime_vars.port,
++	                          url_host(),
+ 	                          detailID, dstw, dsth);
+ }
+ 
+@@ -792,15 +813,14 @@
+ 			if( args->filter & FILTER_PV_SUBTITLE_FILE_TYPE )
+ 				strcatf(args->str, "pv:subtitleFileType=\"SRT\" ");
+ 			if( args->filter & FILTER_PV_SUBTITLE_FILE_URI )
+-				strcatf(args->str, "pv:subtitleFileUri=\"http://%s:%d/Captions/%s.srt\" ",
+-					lan_addr[args->iface].str, runtime_vars.port, detailID);
++				strcatf(args->str, "pv:subtitleFileUri=\"http://%s/Captions/%s.srt\" ",
++					url_host(), detailID);
+ 		}
+ 	}
+ 	strcatf(args->str, "protocolInfo=\"http-get:*:%s:%s\"&gt;"
+-	                          "http://%s:%d/MediaItems/%s.%s"
++	                          "http://%s/MediaItems/%s.%s"
+ 	                          "&lt;/res&gt;",
+-	                          mime, dlna_pn, lan_addr[args->iface].str,
+-	                          runtime_vars.port, detailID, ext);
++	                          mime, dlna_pn, url_host(), detailID, ext);
+ }
+ 
+ static int
+@@ -1092,10 +1112,9 @@
+ 				}
+ 				if( !(passed_args->flags & FLAG_RESIZE_THUMBS) && NON_ZERO(tn) && IS_ZERO(rotate) ) {
+ 					ret = strcatf(str, "&lt;res protocolInfo=\"http-get:*:%s:%s\"&gt;"
+-					                   "http://%s:%d/Thumbnails/%s.jpg"
++					                   "http://%s/Thumbnails/%s.jpg"
+ 					                   "&lt;/res&gt;",
+-					                   mime, "DLNA.ORG_PN=JPEG_TN;DLNA.ORG_CI=1", lan_addr[passed_args->iface].str,
+-					                   runtime_vars.port, detailID);
++					                   mime, "DLNA.ORG_PN=JPEG_TN;DLNA.ORG_CI=1", url_host(), detailID);
+ 				}
+ 				else
+ 					add_resized_res(srcw, srch, 160, 160, "JPEG_TN", detailID, passed_args);
+@@ -1176,14 +1195,14 @@
+ 					{
+ 						if( passed_args->flags & FLAG_CAPTION_RES )
+ 							ret = strcatf(str, "&lt;res protocolInfo=\"http-get:*:text/srt:*\"&gt;"
+-									     "http://%s:%d/Captions/%s.srt"
++									     "http://%s/Captions/%s.srt"
+ 									   "&lt;/res&gt;",
+-									   lan_addr[passed_args->iface].str, runtime_vars.port, detailID);
++									   url_host(), detailID);
+ 						if( passed_args->filter & FILTER_SEC_CAPTION_INFO_EX )
+ 							ret = strcatf(str, "&lt;sec:CaptionInfoEx sec:type=\"srt\"&gt;"
+-							                     "http://%s:%d/Captions/%s.srt"
++							                     "http://%s/Captions/%s.srt"
+ 							                   "&lt;/sec:CaptionInfoEx&gt;",
+-							                   lan_addr[passed_args->iface].str, runtime_vars.port, detailID);
++							                   url_host(), detailID);
+ 					}
+ 					break;
+ 				}
+@@ -1194,25 +1213,25 @@
+ 			/* Video and audio album art is handled differently */
+ 			if( *mime == 'v' && (passed_args->filter & FILTER_RES) && !(passed_args->flags & FLAG_MS_PFS) ) {
+ 				ret = strcatf(str, "&lt;res protocolInfo=\"http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_TN\"&gt;"
+-				                   "http://%s:%d/AlbumArt/%s-%s.jpg"
++				                   "http://%s/AlbumArt/%s-%s.jpg"
+ 				                   "&lt;/res&gt;",
+-				                   lan_addr[passed_args->iface].str, runtime_vars.port, album_art, detailID);
++				                   url_host(), album_art, detailID);
+ 				if (passed_args->client == ESamsungSeriesCDE ) {
+ 					ret = strcatf(str, "&lt;res dlna:profileID=\"JPEG_SM\" xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\""
+ 							   " protocolInfo=\"http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_SM;"
+ 							   "DLNA.ORG_OP=01;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=%08X%024X\" resolution=\"320x320\"&gt;"
+-							   "http://%s:%d/AlbumArt/%s-%s.jpg"
++							   "http://%s/AlbumArt/%s-%s.jpg"
+ 							   "&lt;/res&gt;",
+ 							   DLNA_FLAG_DLNA_V1_5|DLNA_FLAG_TM_B|DLNA_FLAG_TM_I, 0,
+-							   lan_addr[passed_args->iface].str, runtime_vars.port, album_art, detailID);
++							   url_host(), album_art, detailID);
+ 				}
+ 			} else if( passed_args->filter & FILTER_UPNP_ALBUMARTURI ) {
+ 				ret = strcatf(str, "&lt;upnp:albumArtURI");
+ 				if( passed_args->filter & FILTER_UPNP_ALBUMARTURI_DLNA_PROFILEID ) {
+ 					ret = strcatf(str, " dlna:profileID=\"JPEG_TN\" xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\"");
+ 				}
+-				ret = strcatf(str, "&gt;http://%s:%d/AlbumArt/%s-%s.jpg&lt;/upnp:albumArtURI&gt;",
+-				                   lan_addr[passed_args->iface].str, runtime_vars.port, album_art, detailID);
++				ret = strcatf(str, "&gt;http://%s/AlbumArt/%s-%s.jpg&lt;/upnp:albumArtURI&gt;",
++				                   url_host(), album_art, detailID);
+ 			}
+ 		}
+ 		if( (passed_args->flags & FLAG_MS_PFS) && *mime == 'i' ) {
+@@ -1222,14 +1241,14 @@
+ 			/* EVA2000 doesn't seem to handle embedded thumbnails */
+ 			if( !(passed_args->flags & FLAG_RESIZE_THUMBS) && NON_ZERO(tn) && IS_ZERO(rotate) ) {
+ 				ret = strcatf(str, "&lt;upnp:albumArtURI&gt;"
+-				                   "http://%s:%d/Thumbnails/%s.jpg"
++				                   "http://%s/Thumbnails/%s.jpg"
+ 				                   "&lt;/upnp:albumArtURI&gt;",
+-				                   lan_addr[passed_args->iface].str, runtime_vars.port, detailID);
++				                   url_host(), detailID);
+ 			} else {
+ 				ret = strcatf(str, "&lt;upnp:albumArtURI&gt;"
+-				                   "http://%s:%d/Resized/%s.jpg?width=160,height=160"
++				                   "http://%s/Resized/%s.jpg?width=160,height=160"
+ 				                   "&lt;/upnp:albumArtURI&gt;",
+-				                   lan_addr[passed_args->iface].str, runtime_vars.port, detailID);
++				                   url_host(), detailID);
+ 			}
+ 		}
+ 		ret = strcatf(str, "&lt;/item&gt;");
+@@ -1272,8 +1291,8 @@
+ 			if( passed_args->filter & FILTER_UPNP_ALBUMARTURI_DLNA_PROFILEID ) {
+ 				ret = strcatf(str, "dlna:profileID=\"JPEG_TN\" xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\"");
+ 			}
+-			ret = strcatf(str, "&gt;http://%s:%d/AlbumArt/%s-%s.jpg&lt;/upnp:albumArtURI&gt;",
+-			                   lan_addr[passed_args->iface].str, runtime_vars.port, album_art, detailID);
++			ret = strcatf(str, "&gt;http://%s/AlbumArt/%s-%s.jpg&lt;/upnp:albumArtURI&gt;",
++			                   url_host(), album_art, detailID);
+ 		}
+ 		if( passed_args->filter & FILTER_AV_MEDIA_CLASS ) {
+ 			char class;
