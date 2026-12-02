@@ -171,6 +171,13 @@ endef
 
 BOOTSTRAP_ROOT_DIR:=$(call qstrip,$(CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT))
 
+# fallback: use a prebuilt Go in ~/go-bootstrap when config is empty
+ifeq ($(BOOTSTRAP_ROOT_DIR),)
+  ifneq ($(wildcard $(HOME)/go-bootstrap/bin/go),)
+    BOOTSTRAP_ROOT_DIR:=$(HOME)/go-bootstrap
+  endif
+endif
+
 ifeq ($(BOOTSTRAP_ROOT_DIR),)
   BOOTSTRAP_ROOT_DIR:=$(BOOTSTRAP_BUILD_DIR)
 
