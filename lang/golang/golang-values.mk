@@ -179,7 +179,7 @@ else ifneq ($(filter $(GO_ARCH),mips mipsle),)
   endif
 
   # -mips32r2: conflicts with -march=mips32 set by go
-  GO_CFLAGS_TO_REMOVE:=-mips32r2
+  GO_CFLAGS_TO_REMOVE:=-mips32r2 -mips16 -minterlink-mips16
 
 else ifneq ($(filter $(GO_ARCH),mips64 mips64le),)
   ifeq ($(CONFIG_HAS_FPU),y)
