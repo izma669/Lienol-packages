@@ -16,7 +16,7 @@ define Package/camilladsp
   CATEGORY:=Sound
   TITLE:=CamillaDSP audio processor
   URL:=https://github.com/HEnquist/camilladsp
-  DEPENDS:=+alsa-lib +kmod-sound-aloop
+  DEPENDS:=+alsa-lib
 endef
 
 define Package/camilladsp/description
