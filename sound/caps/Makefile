@@ -5,7 +5,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=caps
 PKG_VERSION:=0.9.26
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=caps_$(PKG_VERSION).orig.tar.bz2
 PKG_SOURCE_URL:=https://deb.debian.org/debian/pool/main/c/caps/
@@ -19,7 +19,7 @@ include $(INCLUDE_DIR)/package.mk
 define Package/caps
   SECTION:=sound
   CATEGORY:=Sound
-  TITLE:=C* Audio Plugin Suite (LADSPA, Eq10)
+  TITLE:=C* Audio Plugin Suite (LADSPA, eq10)
   URL:=http://quitte.de/dsp/caps.html
   DEPENDS:=+libstdcpp
 endef
@@ -36,7 +36,8 @@ endef
 
 define Package/caps/install
 	$(INSTALL_DIR) $(1)/usr/lib/ladspa
-	$(INSTALL_BIN) $(PKG_BUILD_DIR)/caps.so $(1)/usr/lib/ladspa/
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/caps.so $(1)/usr/lib/ladspa/caps.so
+	$(LN) caps.so $(1)/usr/lib/ladspa/eq10.so
 endef
 
 $(eval $(call BuildPackage,caps))
