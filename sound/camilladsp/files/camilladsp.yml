@@ -1,0 +1,69 @@
+devices:
+  samplerate: 44100
+  chunksize: 1024
+  capture:
+    type: Alsa
+    channels: 2
+    device: "hw:Loopback,1,0"
+    format: S16_LE
+  playback:
+    type: Alsa
+    channels: 2
+    device: "hw:audio,0"
+    format: S16_LE
+
+filters:
+  eq0:
+    type: Biquad
+    parameters: {type: Peaking, freq: 31, gain: 0, q: 1.4}
+  eq1:
+    type: Biquad
+    parameters: {type: Peaking, freq: 63, gain: 0, q: 1.4}
+  eq2:
+    type: Biquad
+    parameters: {type: Peaking, freq: 125, gain: 0, q: 1.4}
+  eq3:
+    type: Biquad
+    parameters: {type: Peaking, freq: 250, gain: 0, q: 1.4}
+  eq4:
+    type: Biquad
+    parameters: {type: Peaking, freq: 500, gain: 0, q: 1.4}
+  eq5:
+    type: Biquad
+    parameters: {type: Peaking, freq: 1000, gain: 0, q: 1.4}
+  eq6:
+    type: Biquad
+    parameters: {type: Peaking, freq: 2000, gain: 0, q: 1.4}
+  eq7:
+    type: Biquad
+    parameters: {type: Peaking, freq: 4000, gain: 0, q: 1.4}
+  eq8:
+    type: Biquad
+    parameters: {type: Peaking, freq: 8000, gain: 0, q: 1.4}
+  eq9:
+    type: Biquad
+    parameters: {type: Peaking, freq: 16000, gain: 0, q: 1.4}
+
+mixers:
+  stereo:
+    channels:
+      in: 2
+      out: 2
+    mapping:
+      - dest: 0
+        sources:
+          - channel: 0
+            gain: 0
+            inverted: false
+      - dest: 1
+        sources:
+          - channel: 1
+            gain: 0
+            inverted: false
+
+pipeline:
+  - type: Mixer
+    name: stereo
+  - type: Filter
+    channels: [0, 1]
+    names: [eq0, eq1, eq2, eq3, eq4, eq5, eq6, eq7, eq8, eq9]
