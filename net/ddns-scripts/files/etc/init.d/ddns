@@ -3,6 +3,17 @@ START=95
 STOP=10
 
 boot() {
+	# 只告警不修改: interface 应是 /etc/config/network 里的网络名(如 wan)
+	. /lib/functions.sh
+	config_load ddns
+	__ddns_check_iface() {
+		local ifc
+		config_get ifc "$1" interface
+		[ -n "$ifc" ] || return 0
+		uci -q get "network.$ifc" >/dev/null 2>&1 && return 0
+		logger -p user.warn -t ddns "旧配置 '$1': interface='$ifc' 不是网络名(如 wan), 开机不会自启, 请重新保存该条目"
+	}
+	config_foreach __ddns_check_iface service
 	return 0
 }
 
