@@ -40,6 +40,8 @@ define Package/snapserver/install
 	$(SED) 's|^#sampleformat = .*|sampleformat = 48000:16:2|' $(1)/etc/snapserver.conf
 	$(INSTALL_DIR) $(1)/usr/share/snapserver/snapweb
 	$(INSTALL_DATA) ./files/snapweb/index.html $(1)/usr/share/snapserver/snapweb/index.html
+	$(INSTALL_DIR) $(1)/usr/share/snapserver/snapweb/player
+	$(CP) ./files/snapweb/player/* $(1)/usr/share/snapserver/snapweb/player/
 	$(SED) 's|^#doc_root.*|doc_root = /usr/share/snapserver/snapweb/|' $(1)/etc/snapserver.conf
 endef
 
