@@ -293,7 +293,7 @@ function show() {
     content += "<div class='navbar'>Snapcast";
     let serverVersion = snapcontrol.server.server.snapserver.version.split('.');
     if ((serverVersion.length >= 2) && (+serverVersion[1] >= 21)) {
-        content += "    <a href=\"javascript:play();\"><img src='" + play_img + "' class='play-button'></a>";
+        content += "    <a href=\"#\" onclick=\"play(); return false;\"><img src='" + play_img + "' class='play-button'></a>";
         // Stream became ready and was not playing. If autoplay is requested, start playing.
         if (!snapstream && !autoplay_done && autoplayRequested()) {
             autoplay_done = true;
