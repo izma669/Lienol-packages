@@ -703,6 +703,7 @@ class SnapStream {
         this.audioBufferCount = 3;
         this.bufferMs = 1000;
         this.bufferNum = 0;
+        this.serverSettings = { muted: false, volumePercent: 100, bufferMs: 1000, latency: 0 };
         this.streamsocket = new WebSocket('ws://' + host + ':' + port + '/stream');
         this.streamsocket.binaryType = "arraybuffer";
         this.streamsocket.onmessage = (msg) => {
@@ -734,21 +735,25 @@ class SnapStream {
                         if (this.bufferDurationMs != 0) {
                             this.bufferFrameCount = Math.floor(this.bufferDurationMs * this.sampleFormat.msRate());
                         }
-                        this.stopAudio();
-                        let options = { latencyHint: "playback", sampleRate: this.sampleFormat.rate };
-                        const chromeVersion = getChromeVersion();
-                        if (chromeVersion !== null && chromeVersion < 55) {
-                            // Some older browsers won't decode the stream if options are provided.
-                            options = undefined;
+                        this.stopAudio(true);
+                        if (!this.ctx || this.ctx.state === 'closed') {
+                            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                            this.ctx = new AudioCtx();
                         }
-                        this.ctx = new AudioContext(options);
+                        if (this.ctx.state !== 'running' && this.ctx.resume) {
+                            try {
+                                var resumePromise = this.ctx.resume();
+                                if (resumePromise && resumePromise.catch)
+                                    resumePromise.catch(function() {});
+                            } catch (e) {}
+                        }
                         this.timeProvider.setAudioContext(this.ctx);
                         this.gainNode = this.ctx.createGain();
                         this.gainNode.connect(this.ctx.destination);
                         this.gainNode.gain.value = this.serverSettings.muted ? 0 : this.serverSettings.volumePercent / 100;
                         // this.timeProvider = new TimeProvider(this.ctx);
                         this.stream = new AudioStream(this.timeProvider, this.sampleFormat, this.bufferMs);
-                        console.log("Base latency: " + this.ctx.baseLatency + ", output latency: " + this.ctx.outputLatency);
+                        console.log("Base latency: " + (this.ctx.baseLatency || 0) + ", output latency: " + (this.ctx.outputLatency || 0));
                         this.play();
                     }
                 }
@@ -799,6 +804,20 @@ class SnapStream {
         };
         // this.ageBuffer = new Array<number>();
         this.timeProvider = new TimeProvider();
+        // Create/resume the AudioContext inside the play() click handler. iOS Safari
+        // will otherwise keep a context created later from a WebSocket message
+        // suspended, resulting in no sound. Fall back to the old WebKit name.
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+            this.ctx = new AudioCtx();
+            if (this.ctx.state !== 'running' && this.ctx.resume) {
+                try {
+                    var resumePromise = this.ctx.resume();
+                    if (resumePromise && resumePromise.catch)
+                        resumePromise.catch(function() {});
+                } catch (e) {}
+            }
+        }
     }
     sendMessage(msg) {
         msg.sent = new Tv(0, 0);
@@ -817,9 +836,10 @@ class SnapStream {
         this.sendMessage(t);
         // console.log("prepareSource median: " + Math.round(this.median * 10) / 10);
     }
-    stopAudio() {
-        if (this.ctx) {
+    stopAudio(keepContext = false) {
+        if (this.ctx && !keepContext) {
             this.ctx.close();
+            this.ctx = null;
         }
         while (this.audioBuffers.length > 0) {
             let buffer = this.audioBuffers.pop();
@@ -845,7 +865,8 @@ class SnapStream {
     }
     playNext() {
         let buffer = this.freeBuffers.pop() || this.ctx.createBuffer(this.sampleFormat.channels, this.bufferFrameCount, this.sampleFormat.rate);
-        let playTimeMs = (this.playTime + this.ctx.baseLatency) * 1000 - this.bufferMs;
+        let baseLatency = this.ctx.baseLatency || 0;
+        let playTimeMs = (this.playTime + baseLatency) * 1000 - this.bufferMs;
         this.stream.getNextBuffer(buffer, playTimeMs);
         let source = this.ctx.createBufferSource();
         let playBuffer = new PlayBuffer(buffer, this.playTime, source, this.gainNode);
