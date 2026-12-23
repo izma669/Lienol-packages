@@ -1,0 +1,41 @@
+#!/bin/sh
+
+# Already migrated
+[ -n "$(uci -q get zerotier.global)" ] && exit 0
+
+# Convert legacy zerotier sample_config / join list to ImmortalWrt-style global + network sections
+nets="$(uci -q get zerotier.@zerotier[0].join)"
+
+if [ -n "$nets" ] || [ -n "$(uci -q get zerotier.@zerotier[0])" ]; then
+	nat="$(uci -q get zerotier.@zerotier[0].nat)"
+	[ -z "$nat" ] && nat="0"
+
+	for net in $nets; do
+		sid="$(uci add zerotier network)"
+		uci set zerotier."$sid".enabled='1'
+		uci set zerotier."$sid".id="$net"
+		uci set zerotier."$sid".allow_managed='1'
+		uci set zerotier."$sid".allow_global='0'
+		uci set zerotier."$sid".allow_default='0'
+		uci set zerotier."$sid".allow_dns='0'
+		uci set zerotier."$sid".fw_allow_input="$nat"
+		uci set zerotier."$sid".fw_allow_forward="$nat"
+		uci set zerotier."$sid".fw_allow_masq="$nat"
+	done
+	uci -q delete zerotier.@zerotier[0].join
+
+	uci -q rename zerotier.@zerotier[0].local_conf='local_conf_path'
+	uci -q rename zerotier.@zerotier[0].nat='fw_allow_input'
+	uci -q rename zerotier.@zerotier[0]='global'
+
+	[ -z "$(uci -q get zerotier.global.config_path)" ] && uci set zerotier.global.config_path='/etc/zerotier'
+	[ -z "$(uci -q get zerotier.global.fw_allow_input)" ] && uci set zerotier.global.fw_allow_input='1'
+
+	uci commit zerotier
+
+	if [ -d "/etc/config/zero" ] && [ ! -d "/etc/zerotier" ]; then
+		mv "/etc/config/zero" "/etc/zerotier"
+	fi
+fi
+
+exit 0

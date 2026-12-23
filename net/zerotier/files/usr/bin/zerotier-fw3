@@ -1,0 +1,226 @@
+#!/bin/sh
+# ZeroTier fw3 (iptables/ip6tables) firewall manager
+# Adapted from ImmortalWrt zerotier-fw4 for OpenWrt 19.07 fw3
+
+. /lib/functions.sh
+
+IPT4="iptables"
+IPT6="ip6tables"
+HAS_IP6=0
+command -v "$IPT6" >/dev/null 2>&1 && HAS_IP6=1
+
+ipt4_add() {
+	local tbl="$1"; shift
+	if [ "$tbl" = "filter" ]; then
+		$IPT4 -C "$@" 2>/dev/null || $IPT4 -A "$@"
+	else
+		$IPT4 -t "$tbl" -C "$@" 2>/dev/null || $IPT4 -t "$tbl" -A "$@"
+	fi
+}
+
+ipt6_add() {
+	[ "$HAS_IP6" -eq 1 ] || return 0
+	$IPT6 -C "$@" 2>/dev/null || $IPT6 -A "$@"
+}
+
+ensure_chains() {
+	$IPT4 -N ZEROTIER_INPUT 2>/dev/null
+	$IPT4 -N ZEROTIER_FORWARD 2>/dev/null
+	$IPT4 -t nat -N ZEROTIER_POSTROUTING 2>/dev/null
+
+	$IPT4 -C INPUT -j ZEROTIER_INPUT 2>/dev/null || $IPT4 -I INPUT 1 -j ZEROTIER_INPUT
+	$IPT4 -C FORWARD -j ZEROTIER_FORWARD 2>/dev/null || $IPT4 -I FORWARD 1 -j ZEROTIER_FORWARD
+	$IPT4 -t nat -C POSTROUTING -j ZEROTIER_POSTROUTING 2>/dev/null || $IPT4 -t nat -I POSTROUTING 1 -j ZEROTIER_POSTROUTING
+
+	if [ "$HAS_IP6" -eq 1 ]; then
+		$IPT6 -N ZEROTIER_INPUT 2>/dev/null
+		$IPT6 -N ZEROTIER_FORWARD 2>/dev/null
+		$IPT6 -C INPUT -j ZEROTIER_INPUT 2>/dev/null || $IPT6 -I INPUT 1 -j ZEROTIER_INPUT
+		$IPT6 -C FORWARD -j ZEROTIER_FORWARD 2>/dev/null || $IPT6 -I FORWARD 1 -j ZEROTIER_FORWARD
+	fi
+}
+
+clear_chains() {
+	while $IPT4 -D INPUT -j ZEROTIER_INPUT 2>/dev/null; do :; done
+	while $IPT4 -D FORWARD -j ZEROTIER_FORWARD 2>/dev/null; do :; done
+	while $IPT4 -t nat -D POSTROUTING -j ZEROTIER_POSTROUTING 2>/dev/null; do :; done
+
+	$IPT4 -F ZEROTIER_INPUT 2>/dev/null
+	$IPT4 -X ZEROTIER_INPUT 2>/dev/null
+	$IPT4 -F ZEROTIER_FORWARD 2>/dev/null
+	$IPT4 -X ZEROTIER_FORWARD 2>/dev/null
+	$IPT4 -t nat -F ZEROTIER_POSTROUTING 2>/dev/null
+	$IPT4 -t nat -X ZEROTIER_POSTROUTING 2>/dev/null
+
+	if [ "$HAS_IP6" -eq 1 ]; then
+		while $IPT6 -D INPUT -j ZEROTIER_INPUT 2>/dev/null; do :; done
+		while $IPT6 -D FORWARD -j ZEROTIER_FORWARD 2>/dev/null; do :; done
+		$IPT6 -F ZEROTIER_INPUT 2>/dev/null
+		$IPT6 -X ZEROTIER_INPUT 2>/dev/null
+		$IPT6 -F ZEROTIER_FORWARD 2>/dev/null
+		$IPT6 -X ZEROTIER_FORWARD 2>/dev/null
+	fi
+}
+
+apply_service_rules() {
+	[ "$(uci -q get zerotier.global.enabled)" = "1" ] || return 0
+	[ "$(uci -q get zerotier.global.fw_allow_input)" = "1" ] || return 0
+
+	ensure_chains
+
+	local wait=0 zt_settings="" pport
+	while [ "$wait" -lt 10 ]; do
+		zt_settings="$(zerotier-cli -j info 2>/dev/null | jsonfilter -qe '@.config.settings' 2>/dev/null)"
+		[ -n "$zt_settings" ] && break
+		sleep 2
+		wait=$((wait + 2))
+	done
+
+	if [ -n "$zt_settings" ]; then
+		pport="$(echo "$zt_settings" | jsonfilter -qe '@.primaryPort' 2>/dev/null)"
+		if [ -n "$pport" ] && [ "$pport" -gt 0 ] 2>/dev/null; then
+			ipt4_add filter ZEROTIER_INPUT -p udp --dport "$pport" -m comment --comment "ZeroTier primaryPort" -j ACCEPT
+			ipt4_add filter ZEROTIER_INPUT -p tcp --dport "$pport" -m comment --comment "ZeroTier primaryPort" -j ACCEPT
+			ipt6_add ZEROTIER_INPUT -p udp --dport "$pport" -m comment --comment "ZeroTier primaryPort" -j ACCEPT
+			ipt6_add ZEROTIER_INPUT -p tcp --dport "$pport" -m comment --comment "ZeroTier primaryPort" -j ACCEPT
+		fi
+		pport="$(echo "$zt_settings" | jsonfilter -qe '@.secondaryPort' 2>/dev/null)"
+		if [ -n "$pport" ] && [ "$pport" -gt 0 ] 2>/dev/null; then
+			ipt4_add filter ZEROTIER_INPUT -p udp --dport "$pport" -m comment --comment "ZeroTier secondaryPort" -j ACCEPT
+			ipt6_add ZEROTIER_INPUT -p udp --dport "$pport" -m comment --comment "ZeroTier secondaryPort" -j ACCEPT
+		fi
+	else
+		pport="$(uci -q get zerotier.global.port)"
+		[ -z "$pport" ] && pport="9993"
+		if [ "$pport" -gt 0 ] 2>/dev/null; then
+			ipt4_add filter ZEROTIER_INPUT -p udp --dport "$pport" -m comment --comment "ZeroTier port" -j ACCEPT
+			ipt4_add filter ZEROTIER_INPUT -p tcp --dport "$pport" -m comment --comment "ZeroTier port" -j ACCEPT
+			ipt6_add ZEROTIER_INPUT -p udp --dport "$pport" -m comment --comment "ZeroTier port" -j ACCEPT
+			ipt6_add ZEROTIER_INPUT -p tcp --dport "$pport" -m comment --comment "ZeroTier port" -j ACCEPT
+		fi
+	fi
+}
+
+find_network_section() {
+	local target_nwid="$1"
+	FOUND_SECTION=""
+
+	_match_net() {
+		local sec="$1"
+		local en id
+		[ -n "$FOUND_SECTION" ] && return 0
+		config_get_bool en "$sec" 'enabled' 1
+		[ "$en" -eq 1 ] || return 0
+		config_get id "$sec" 'id'
+		if [ "$id" = "$target_nwid" ]; then
+			FOUND_SECTION="$sec"
+		fi
+	}
+
+	config_load 'zerotier'
+	config_foreach _match_net 'network'
+}
+
+apply_iface_rules() {
+	local iface="$1"
+	[ -n "$iface" ] || return 0
+	[ "$(uci -q get zerotier.global.enabled)" = "1" ] || return 0
+
+	local network_id
+	network_id="$(zerotier-cli -j listnetworks 2>/dev/null | jsonfilter -qe "@[@.portDeviceName=\"$iface\"].nwid" 2>/dev/null)"
+	[ -n "$network_id" ] || return 0
+
+	find_network_section "$network_id"
+	local cfg="$FOUND_SECTION"
+	[ -n "$cfg" ] || return 0
+
+	ensure_chains
+
+	local fw_input fw_forward fw_masq fwd_ifaces masq_ifaces
+	fw_input="$(uci -q get zerotier."$cfg".fw_allow_input)"
+	fw_forward="$(uci -q get zerotier."$cfg".fw_allow_forward)"
+	fw_masq="$(uci -q get zerotier."$cfg".fw_allow_masq)"
+
+	if [ "$fw_input" = "1" ]; then
+		ipt4_add filter ZEROTIER_INPUT -i "$iface" -m comment --comment "ZeroTier input $iface" -j ACCEPT
+		ipt6_add ZEROTIER_INPUT -i "$iface" -m comment --comment "ZeroTier input $iface" -j ACCEPT
+	fi
+
+	if [ "$fw_forward" = "1" ]; then
+		fwd_ifaces="$(uci -q get zerotier."$cfg".fw_forward_ifaces)"
+		if [ -n "$fwd_ifaces" ]; then
+			for fif in $fwd_ifaces; do
+				ipt4_add filter ZEROTIER_FORWARD -i "$iface" -o "$fif" -m comment --comment "ZeroTier fwd $iface->$fif" -j ACCEPT
+				ipt4_add filter ZEROTIER_FORWARD -i "$fif" -o "$iface" -m comment --comment "ZeroTier fwd $fif->$iface" -j ACCEPT
+				ipt6_add ZEROTIER_FORWARD -i "$iface" -o "$fif" -m comment --comment "ZeroTier fwd $iface->$fif" -j ACCEPT
+				ipt6_add ZEROTIER_FORWARD -i "$fif" -o "$iface" -m comment --comment "ZeroTier fwd $fif->$iface" -j ACCEPT
+			done
+		else
+			ipt4_add filter ZEROTIER_FORWARD -i "$iface" -m comment --comment "ZeroTier fwd in $iface" -j ACCEPT
+			ipt4_add filter ZEROTIER_FORWARD -o "$iface" -m comment --comment "ZeroTier fwd out $iface" -j ACCEPT
+			ipt6_add ZEROTIER_FORWARD -i "$iface" -m comment --comment "ZeroTier fwd in $iface" -j ACCEPT
+			ipt6_add ZEROTIER_FORWARD -o "$iface" -m comment --comment "ZeroTier fwd out $iface" -j ACCEPT
+		fi
+	fi
+
+	if [ "$fw_masq" = "1" ]; then
+		masq_ifaces="$(uci -q get zerotier."$cfg".fw_masq_ifaces)"
+		local zt_subnets
+		zt_subnets="$(ip -4 route show dev "$iface" proto kernel 2>/dev/null | awk '{print $1}')"
+
+		if [ -n "$masq_ifaces" ]; then
+			for mif in $masq_ifaces; do
+				local mif_subnets
+				mif_subnets="$(ip -4 route show dev "$mif" proto kernel 2>/dev/null | awk '{print $1}')"
+				for ms in $mif_subnets; do
+					ipt4_add nat ZEROTIER_POSTROUTING -s "$ms" -o "$iface" -m comment --comment "ZeroTier masq $mif->$iface" -j MASQUERADE
+				done
+				for zs in $zt_subnets; do
+					ipt4_add nat ZEROTIER_POSTROUTING -s "$zs" -o "$mif" -m comment --comment "ZeroTier masq $iface->$mif" -j MASQUERADE
+				done
+			done
+		else
+			ipt4_add nat ZEROTIER_POSTROUTING -o "$iface" -m comment --comment "ZeroTier masq out $iface" -j MASQUERADE
+			for zs in $zt_subnets; do
+				ipt4_add nat ZEROTIER_POSTROUTING -s "$zs" -m comment --comment "ZeroTier masq src $iface" -j MASQUERADE
+			done
+		fi
+	fi
+}
+
+reload_all() {
+	clear_chains
+	[ "$(uci -q get zerotier.global.enabled)" = "1" ] || return 0
+	pgrep -f /usr/bin/zerotier-one >/dev/null 2>&1 || return 0
+
+	apply_service_rules
+	for iface in $(ip -o link show 2>/dev/null | awk -F': ' '$2 ~ /^zt/ {print $2}'); do
+		apply_iface_rules "$iface"
+	done
+}
+
+case "$1" in
+	reload)
+		reload_all
+		exit 0
+		;;
+	stop)
+		clear_chains
+		exit 0
+		;;
+esac
+
+while getopts "i:s" arg; do
+	case "$arg" in
+		i)
+			apply_iface_rules "$OPTARG"
+			;;
+		s)
+			apply_service_rules
+			;;
+		*)
+			echo "Usage: $0 reload | stop | -i <interface> | -s"
+			exit 1
+			;;
+	esac
+done

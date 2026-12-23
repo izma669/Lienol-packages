@@ -1,0 +1,2 @@
+#!/bin/sh
+/usr/bin/zerotier-fw3 reload >/dev/null 2>&1

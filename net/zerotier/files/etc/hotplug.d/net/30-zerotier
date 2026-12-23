@@ -1,0 +1,23 @@
+#!/bin/sh
+
+[ "$ACTION" = "add" ] || exit 0
+case "$DEVICENAME" in
+	zt*) ;;
+	*) exit 0 ;;
+esac
+
+[ "$(uci -q get zerotier.global.enabled)" = "1" ] || exit 0
+
+(
+	/usr/bin/zerotier-fw3 -i "$DEVICENAME" >/dev/null 2>&1
+	# Wait briefly for ZeroTier managed IPv4 address assignment so NAT subnet rules apply
+	i=0
+	while [ "$i" -lt 15 ]; do
+		if ip -4 route show dev "$DEVICENAME" proto kernel 2>/dev/null | grep -q .; then
+			/usr/bin/zerotier-fw3 -i "$DEVICENAME" >/dev/null 2>&1
+			break
+		fi
+		sleep 1
+		i=$((i + 1))
+	done
+) &
