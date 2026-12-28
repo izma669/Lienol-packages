@@ -1,0 +1,20 @@
+From: OpenWrt KSMBD backport
+Subject: ksmbd: advertise FILE_NAMED_STREAMS when streams_xattr is enabled
+
+Apple's SMB client (iOS Files / macOS) treats shares as read-only unless
+the server advertises named stream support.  KSMBD 3.3.x has
+FILE_NAMED_STREAMS support, but does not report it in
+FS_ATTRIBUTE_INFORMATION.  Backport the 3.4.5 behavior.
+
+--- a/smb2pdu.c
++++ b/smb2pdu.c
+@@ -5013,6 +5013,9 @@
+ 
+ 		info->Attributes |= cpu_to_le32(server_conf.share_fake_fscaps);
+ 
++		if (test_share_config_flag(share, KSMBD_SHARE_FLAG_STREAMS))
++			info->Attributes |= cpu_to_le32(FILE_NAMED_STREAMS);
++
+ 		info->MaxPathNameComponentLength = cpu_to_le32(stfs.f_namelen);
+ 		len = smbConvertToUTF16((__le16 *)info->FileSystemName,
+ 					"NTFS", PATH_MAX, conn->local_nls, 0);

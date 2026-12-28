@@ -12,3 +12,5 @@
 	smb2 max trans = 64K
 	cache read buffers = no
 	cache trans buffers = no
+	vfs objects = streams_xattr
+	ea support = yes
