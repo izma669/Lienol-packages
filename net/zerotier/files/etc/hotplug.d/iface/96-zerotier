@@ -1,0 +1,8 @@
+#!/bin/sh
+# Refresh ZeroTier route-conflict shadow guards when WAN/WWAN comes up or changes gateway
+[ "$ACTION" = "ifup" ] || exit 0
+[ "$INTERFACE" = "loopback" ] && exit 0
+[ "$(uci -q get zerotier.global.enabled)" = "1" ] || exit 0
+pgrep -f /usr/bin/zerotier-one >/dev/null 2>&1 || exit 0
+
+/usr/bin/zerotier-fw3 reload >/dev/null 2>&1 &
