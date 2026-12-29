@@ -23,19 +23,24 @@ define Package/gmediarender
   SECTION:=multimedia
   CATEGORY:=Multimedia
   TITLE:=Resource efficient UPnP/DLNA renderer
-  DEPENDS:=+glib2 +gstreamer1 +gstreamer1-utils +gst1-plugins-base \
-    +gst1-plugins-bad +gst1-plugins-good +libupnp
+  DEPENDS:=+glib2 +libupnp +libgstreamer1 +gstreamer1-utils \
+    +gstreamer1-plugins-base +gstreamer1-plugins-good +gstreamer1-plugins-bad \
+    +gst1-mod-alsa +gst1-mod-app +gst1-mod-audioconvert +gst1-mod-audiorate \
+    +gst1-mod-audioresample +gst1-mod-gio +gst1-mod-ogg +gst1-mod-opus \
+    +gst1-mod-playback +gst1-mod-tcp +gst1-mod-typefindfunctions \
+    +gst1-mod-volume +gst1-mod-vorbis \
+    +gst1-mod-alaw +gst1-mod-apetag +gst1-mod-audioparsers +gst1-mod-auparse \
+    +gst1-mod-autodetect +gst1-mod-flac +gst1-mod-icydemux +gst1-mod-id3demux \
+    +gst1-mod-isomp4 +gst1-mod-mpg123 +gst1-mod-mulaw +gst1-mod-soup \
+    +gst1-mod-wavparse \
+    +gst1-mod-aiff +gst1-mod-faad +gst1-mod-hls +gst1-mod-id3tag \
+    +gst1-mod-opusparse
 endef
 
 define Package/gmediarender/description
   gmediarender implements the server component that provides UPnP
   controllers a means to render media content (audio, video and images)
   from a UPnP media server.
-endef
-
-define Package/gmediarender/config
-	select PACKAGE_gstreamer1-plugins-bad
-	select PACKAGE_gstreamer1-plugins-good
 endef
 
 define Package/gmediarender/install
