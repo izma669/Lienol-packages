@@ -10,11 +10,14 @@ esac
 
 (
 	/usr/bin/zerotier-fw3 -i "$DEVICENAME" >/dev/null 2>&1
-	# Wait briefly for ZeroTier managed IPv4 address assignment so NAT subnet rules apply
+	# Wait for ZeroTier managed IPv4 address & routes so NAT and route-conflict protection apply
 	i=0
 	while [ "$i" -lt 15 ]; do
 		if ip -4 route show dev "$DEVICENAME" proto kernel 2>/dev/null | grep -q .; then
+			sleep 2
 			/usr/bin/zerotier-fw3 -i "$DEVICENAME" >/dev/null 2>&1
+			sleep 6
+			/usr/bin/zerotier-fw3 -p "$DEVICENAME" >/dev/null 2>&1
 			break
 		fi
 		sleep 1

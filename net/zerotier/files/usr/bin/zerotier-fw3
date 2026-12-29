@@ -1,13 +1,45 @@
 #!/bin/sh
-# ZeroTier fw3 (iptables/ip6tables) firewall manager
+# ZeroTier fw3 (iptables/ip6tables) firewall & route-conflict manager
 # Adapted from ImmortalWrt zerotier-fw4 for OpenWrt 19.07 fw3
+# Coexists cleanly with fw3, speedlimit, passwall, timecontrol, and ipsecserver.
 
 . /lib/functions.sh
 
-IPT4="iptables"
-IPT6="ip6tables"
+IPT4="iptables -w 5"
+IPT6="ip6tables -w 5"
 HAS_IP6=0
-command -v "$IPT6" >/dev/null 2>&1 && HAS_IP6=1
+command -v ip6tables >/dev/null 2>&1 && HAS_IP6=1
+
+LOCK_DIR="/var/lock/zerotier-fw3.lock"
+LOCK_HELD=0
+
+acquire_lock() {
+	mkdir -p /var/lock 2>/dev/null
+	local tries=0
+	while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+		if [ -f "$LOCK_DIR/pid" ]; then
+			local lpid
+			lpid="$(cat "$LOCK_DIR/pid" 2>/dev/null)"
+			if [ -n "$lpid" ] && ! kill -0 "$lpid" 2>/dev/null; then
+				rm -rf "$LOCK_DIR" 2>/dev/null
+				continue
+			fi
+		fi
+		tries=$((tries + 1))
+		[ "$tries" -ge 50 ] && return 1
+		sleep 1
+	done
+	echo "$$" > "$LOCK_DIR/pid"
+	LOCK_HELD=1
+	trap 'release_lock' EXIT INT TERM
+}
+
+release_lock() {
+	if [ "$LOCK_HELD" -eq 1 ]; then
+		rm -rf "$LOCK_DIR" 2>/dev/null
+		LOCK_HELD=0
+	fi
+}
 
 ipt4_add() {
 	local tbl="$1"; shift
@@ -28,19 +60,51 @@ ensure_chains() {
 	$IPT4 -N ZEROTIER_FORWARD 2>/dev/null
 	$IPT4 -t nat -N ZEROTIER_POSTROUTING 2>/dev/null
 
-	$IPT4 -C INPUT -j ZEROTIER_INPUT 2>/dev/null || $IPT4 -I INPUT 1 -j ZEROTIER_INPUT
-	$IPT4 -C FORWARD -j ZEROTIER_FORWARD 2>/dev/null || $IPT4 -I FORWARD 1 -j ZEROTIER_FORWARD
-	$IPT4 -t nat -C POSTROUTING -j ZEROTIER_POSTROUTING 2>/dev/null || $IPT4 -t nat -I POSTROUTING 1 -j ZEROTIER_POSTROUTING
+	# Prefer fw3 official user-hook chains so ZeroTier never overrides
+	# SPEEDLIMIT_BLOCK or fights other plugins on INPUT/FORWARD/POSTROUTING pos 1
+	if $IPT4 -L input_rule >/dev/null 2>&1; then
+		while $IPT4 -D INPUT -j ZEROTIER_INPUT 2>/dev/null; do :; done
+		$IPT4 -C input_rule -j ZEROTIER_INPUT 2>/dev/null || $IPT4 -A input_rule -j ZEROTIER_INPUT
+	else
+		$IPT4 -C INPUT -j ZEROTIER_INPUT 2>/dev/null || $IPT4 -I INPUT 1 -j ZEROTIER_INPUT
+	fi
+
+	if $IPT4 -L forwarding_rule >/dev/null 2>&1; then
+		while $IPT4 -D FORWARD -j ZEROTIER_FORWARD 2>/dev/null; do :; done
+		$IPT4 -C forwarding_rule -j ZEROTIER_FORWARD 2>/dev/null || $IPT4 -A forwarding_rule -j ZEROTIER_FORWARD
+	else
+		$IPT4 -C FORWARD -j ZEROTIER_FORWARD 2>/dev/null || $IPT4 -I FORWARD 1 -j ZEROTIER_FORWARD
+	fi
+
+	if $IPT4 -t nat -L postrouting_rule >/dev/null 2>&1; then
+		while $IPT4 -t nat -D POSTROUTING -j ZEROTIER_POSTROUTING 2>/dev/null; do :; done
+		$IPT4 -t nat -C postrouting_rule -j ZEROTIER_POSTROUTING 2>/dev/null || $IPT4 -t nat -A postrouting_rule -j ZEROTIER_POSTROUTING
+	else
+		$IPT4 -t nat -C POSTROUTING -j ZEROTIER_POSTROUTING 2>/dev/null || $IPT4 -t nat -I POSTROUTING 1 -j ZEROTIER_POSTROUTING
+	fi
 
 	if [ "$HAS_IP6" -eq 1 ]; then
 		$IPT6 -N ZEROTIER_INPUT 2>/dev/null
 		$IPT6 -N ZEROTIER_FORWARD 2>/dev/null
-		$IPT6 -C INPUT -j ZEROTIER_INPUT 2>/dev/null || $IPT6 -I INPUT 1 -j ZEROTIER_INPUT
-		$IPT6 -C FORWARD -j ZEROTIER_FORWARD 2>/dev/null || $IPT6 -I FORWARD 1 -j ZEROTIER_FORWARD
+		if $IPT6 -L input_rule >/dev/null 2>&1; then
+			while $IPT6 -D INPUT -j ZEROTIER_INPUT 2>/dev/null; do :; done
+			$IPT6 -C input_rule -j ZEROTIER_INPUT 2>/dev/null || $IPT6 -A input_rule -j ZEROTIER_INPUT
+		else
+			$IPT6 -C INPUT -j ZEROTIER_INPUT 2>/dev/null || $IPT6 -I INPUT 1 -j ZEROTIER_INPUT
+		fi
+		if $IPT6 -L forwarding_rule >/dev/null 2>&1; then
+			while $IPT6 -D FORWARD -j ZEROTIER_FORWARD 2>/dev/null; do :; done
+			$IPT6 -C forwarding_rule -j ZEROTIER_FORWARD 2>/dev/null || $IPT6 -A forwarding_rule -j ZEROTIER_FORWARD
+		else
+			$IPT6 -C FORWARD -j ZEROTIER_FORWARD 2>/dev/null || $IPT6 -I FORWARD 1 -j ZEROTIER_FORWARD
+		fi
 	fi
 }
 
 clear_chains() {
+	while $IPT4 -D input_rule -j ZEROTIER_INPUT 2>/dev/null; do :; done
+	while $IPT4 -D forwarding_rule -j ZEROTIER_FORWARD 2>/dev/null; do :; done
+	while $IPT4 -t nat -D postrouting_rule -j ZEROTIER_POSTROUTING 2>/dev/null; do :; done
 	while $IPT4 -D INPUT -j ZEROTIER_INPUT 2>/dev/null; do :; done
 	while $IPT4 -D FORWARD -j ZEROTIER_FORWARD 2>/dev/null; do :; done
 	while $IPT4 -t nat -D POSTROUTING -j ZEROTIER_POSTROUTING 2>/dev/null; do :; done
@@ -53,6 +117,8 @@ clear_chains() {
 	$IPT4 -t nat -X ZEROTIER_POSTROUTING 2>/dev/null
 
 	if [ "$HAS_IP6" -eq 1 ]; then
+		while $IPT6 -D input_rule -j ZEROTIER_INPUT 2>/dev/null; do :; done
+		while $IPT6 -D forwarding_rule -j ZEROTIER_FORWARD 2>/dev/null; do :; done
 		while $IPT6 -D INPUT -j ZEROTIER_INPUT 2>/dev/null; do :; done
 		while $IPT6 -D FORWARD -j ZEROTIER_FORWARD 2>/dev/null; do :; done
 		$IPT6 -F ZEROTIER_INPUT 2>/dev/null
@@ -60,6 +126,77 @@ clear_chains() {
 		$IPT6 -F ZEROTIER_FORWARD 2>/dev/null
 		$IPT6 -X ZEROTIER_FORWARD 2>/dev/null
 	fi
+}
+
+# Remove any ZeroTier-injected gateway route that overlaps the router's own
+# WAN/LAN IPs or default gateway (prevents routing blackholes / loops).
+protect_routes() {
+	local iface="$1"
+	[ -n "$iface" ] || return 0
+	local pr
+	pr="$(uci -q get zerotier.global.protect_routes)"
+	[ "$pr" = "0" ] && return 0
+
+	local prot_ips
+	prot_ips="$(
+		{
+			ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^zt/ { split($4, a, "/"); print a[1] }'
+			ip -4 route show default 2>/dev/null | awk '{ for(i=1;i<=NF;i++) if($i=="via" && $(i+2)!~/^zt/) print $(i+1) }'
+		} | tr '\n' ' '
+	)"
+	[ -n "$prot_ips" ] || return 0
+
+	local routes
+	routes="$(ip -4 route show dev "$iface" 2>/dev/null | awk '$2=="via" && $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ { print $1 " " $3 }')"
+	[ -n "$routes" ] || return 0
+
+	local conflicts
+	conflicts="$(printf '%s\n' "$routes" | awk -v pips="$prot_ips" '
+	function ip2int(ip,    a, n) {
+		n = split(ip, a, ".");
+		if (n != 4) return -1;
+		return a[1]*16777216 + a[2]*65536 + a[3]*256 + a[4];
+	}
+	function pow2(e,    r, i) {
+		r = 1;
+		for (i = 0; i < e; i++) r *= 2;
+		return r;
+	}
+	BEGIN {
+		np = split(pips, plist, " ");
+		for (i = 1; i <= np; i++) {
+			if (plist[i] != "") pint[i] = ip2int(plist[i]);
+			else pint[i] = -1;
+		}
+	}
+	{
+		dst = $1; gw = $2;
+		if (index(dst, "/") > 0) {
+			split(dst, p, "/");
+			dint = ip2int(p[1]);
+			mask = p[2] + 0;
+		} else {
+			dint = ip2int(dst);
+			mask = 32;
+		}
+		if (dint < 0 || mask < 1 || mask > 32) next;
+		sz = pow2(32 - mask);
+		ns = int(dint / sz) * sz;
+		ne = ns + sz - 1;
+		for (i = 1; i <= np; i++) {
+			if (pint[i] >= ns && pint[i] <= ne) {
+				print dst " " gw " " plist[i];
+				break;
+			}
+		}
+	}')"
+	[ -n "$conflicts" ] || return 0
+
+	echo "$conflicts" | while read -r dst gw hit_ip; do
+		[ -n "$dst" ] && [ -n "$gw" ] || continue
+		ip -4 route del "$dst" via "$gw" dev "$iface" 2>/dev/null && \
+			logger -t zerotier "Route protection: removed conflicting route $dst via $gw dev $iface (overlaps host/WAN/LAN IP $hit_ip)"
+	done
 }
 
 apply_service_rules() {
@@ -125,6 +262,8 @@ apply_iface_rules() {
 	local iface="$1"
 	[ -n "$iface" ] || return 0
 	[ "$(uci -q get zerotier.global.enabled)" = "1" ] || return 0
+
+	protect_routes "$iface"
 
 	local network_id
 	network_id="$(zerotier-cli -j listnetworks 2>/dev/null | jsonfilter -qe "@[@.portDeviceName=\"$iface\"].nwid" 2>/dev/null)"
@@ -199,6 +338,8 @@ reload_all() {
 	done
 }
 
+acquire_lock || exit 0
+
 case "$1" in
 	reload)
 		reload_all
@@ -210,16 +351,19 @@ case "$1" in
 		;;
 esac
 
-while getopts "i:s" arg; do
+while getopts "i:p:s" arg; do
 	case "$arg" in
 		i)
 			apply_iface_rules "$OPTARG"
+			;;
+		p)
+			protect_routes "$OPTARG"
 			;;
 		s)
 			apply_service_rules
 			;;
 		*)
-			echo "Usage: $0 reload | stop | -i <interface> | -s"
+			echo "Usage: $0 reload | stop | -i <interface> | -p <interface> | -s"
 			exit 1
 			;;
 	esac
