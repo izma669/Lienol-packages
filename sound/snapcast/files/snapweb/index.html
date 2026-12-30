@@ -44,7 +44,7 @@ a{color:#0b63b6}
 </div>
 <script>
 var $ = function(id){ return document.getElementById(id); };
-$('luci_link').href = location.protocol + '//' + location.hostname + '/cgi-bin/luci/admin/services/snapcast';
+$('luci_link').href = location.protocol + '//' + location.hostname + '/cgi-bin/luci/admin/multimedia/snapcast';
 
 function rpc(method, params){
 	return fetch('/jsonrpc', {
