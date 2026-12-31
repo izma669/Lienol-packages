@@ -357,6 +357,7 @@ endef
 define Package/libffmpeg-audio-dec
 $(call Package/libffmpeg/Default)
  TITLE+= (audio)
+ DEPENDS+= +PACKAGE_libopus:libopus
  VARIANT:=audio-dec
  CONFLICTS:=libffmpeg-full
 endef
@@ -635,6 +636,7 @@ ifeq ($(BUILD_VARIANT),audio-dec)
 	$(call FFMPEG_ENABLE,parser,aac ac3 flac mpegaudio opus vorbis h264 hevc mpeg4video mpegvideo mjpeg png webp) \
 	$(call FFMPEG_ENABLE,protocol,$(FFMPEG_AUDIO_PROTOCOLS) pipe) \
 	$(call FFMPEG_ENABLE,filter,abuffer aformat abuffersink aresample anull anullsink anullsrc afifo volume scale format null copy) \
+	$(if $(CONFIG_PACKAGE_libopus),--enable-libopus --enable-encoder=libopus) \
 	--disable-decoder=pcm_bluray,pcm_dvd
 endif
 
