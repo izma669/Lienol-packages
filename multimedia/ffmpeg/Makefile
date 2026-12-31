@@ -600,14 +600,16 @@ ifeq ($(BUILD_VARIANT),audio-dec)
 	--enable-gpl \
 	\
 	--disable-programs \
-	--disable-avfilter \
 	--disable-postproc \
-	--disable-swresample \
 	--disable-swscale \
 	--disable-everything \
-	$(call FFMPEG_ENABLE,decoder,$(FFMPEG_AUDIO_DECODERS)) \
-	$(call FFMPEG_ENABLE,demuxer,$(FFMPEG_AUDIO_DEMUXERS)) \
+	$(call FFMPEG_ENABLE,decoder,$(FFMPEG_AUDIO_DECODERS) aac dsd_lsbf dsd_msbf dsd_lsbf_planar dsd_msbf_planar png mjpeg) \
+	$(call FFMPEG_ENABLE,encoder,pcm_s16le pcm_s24le pcm_s32le alac flac aac) \
+	$(call FFMPEG_ENABLE,demuxer,$(FFMPEG_AUDIO_DEMUXERS) aac dsf hls mpegps asf flv) \
+	$(call FFMPEG_ENABLE,muxer,pcm_s16le pcm_s24le pcm_s32le wav data ipod flac mp3 ogg adts) \
+	$(call FFMPEG_ENABLE,parser,aac ac3 flac mpegaudio opus vorbis h264 hevc mpeg4video mpegvideo) \
 	$(call FFMPEG_ENABLE,protocol,$(FFMPEG_AUDIO_PROTOCOLS)) \
+	$(call FFMPEG_ENABLE,filter,abuffer aformat abuffersink aresample anull anullsink anullsrc afifo volume) \
 	--disable-decoder=pcm_bluray,pcm_dvd
 endif
 
@@ -695,7 +697,12 @@ define Build/InstallDev/mini
 	$(CP) $(PKG_INSTALL_DIR)/usr/lib/pkgconfig/lib{avcodec,avformat,avutil}.pc $(1)/usr/lib/pkgconfig/
 endef
 
-Build/InstallDev/audio-dec = $(Build/InstallDev/custom)
+define Build/InstallDev/audio-dec
+	$(call Build/InstallDev/custom,$(1))
+	$(CP) $(PKG_INSTALL_DIR)/usr/include/lib{avfilter,swresample} $(1)/usr/include/
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/lib{avfilter,swresample}.{a,so*} $(1)/usr/lib/
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/pkgconfig/lib{avfilter,swresample}.pc $(1)/usr/lib/pkgconfig/
+endef
 
 # XXX: attempt at installing "best" dev files available
 ifeq ($(BUILD_VARIANT),custom)
@@ -765,7 +772,10 @@ define Package/libffmpeg-mini/install
 	$(CP) $(PKG_INSTALL_DIR)/usr/lib/lib{avcodec,avformat,avutil}.so.* $(1)/usr/lib/
 endef
 
-Package/libffmpeg-audio-dec/install = $(Package/libffmpeg-custom/install)
+define Package/libffmpeg-audio-dec/install
+	$(INSTALL_DIR) $(1)/usr/lib
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/lib{avcodec,avdevice,avfilter,avformat,avutil,swresample}.so.* $(1)/usr/lib/
+endef
 
 $(eval $(call BuildPackage,ffmpeg))
 $(eval $(call BuildPackage,ffprobe))
