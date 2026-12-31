@@ -250,7 +250,18 @@ $(call Package/ffmpeg/Default)
  CATEGORY:=Multimedia
  TITLE+= program
  DEPENDS+= +libffmpeg-full
+ PROVIDES+= ffmpeg-audio
  VARIANT:=full
+endef
+
+define Package/ffmpeg-audio
+$(call Package/ffmpeg/Default)
+ SECTION:=multimedia
+ CATEGORY:=Multimedia
+ TITLE+= program (audio)
+ DEPENDS+= +libffmpeg-audio-dec
+ CONFLICTS:=ffmpeg
+ VARIANT:=audio-dec
 endef
 
 define Package/ffmpeg-custom
@@ -269,6 +280,7 @@ $(call Package/ffmpeg/Default/description)
 endef
 
 Package/ffmpeg-custom/description = $(Package/ffmpeg/description)
+Package/ffmpeg-audio/description = $(Package/ffmpeg/description)
 
 define Package/ffprobe
 $(call Package/ffmpeg/Default)
@@ -276,7 +288,18 @@ $(call Package/ffmpeg/Default)
  CATEGORY:=Multimedia
  TITLE+= CLI media identifier
  DEPENDS+= +libffmpeg-full
+ PROVIDES+= ffprobe-audio
  VARIANT:=full
+endef
+
+define Package/ffprobe-audio
+$(call Package/ffmpeg/Default)
+ SECTION:=multimedia
+ CATEGORY:=Multimedia
+ TITLE+= CLI media identifier (audio)
+ DEPENDS+= +libffmpeg-audio-dec
+ CONFLICTS:=ffprobe
+ VARIANT:=audio-dec
 endef
 
 define Package/ffprobe-custom
@@ -295,6 +318,7 @@ $(call Package/ffmpeg/Default/description)
 endef
 
 Package/ffprobe-custom/description = $(Package/ffprobe/description)
+Package/ffprobe-audio/description = $(Package/ffprobe/description)
 
 define Package/libffmpeg/Default
 $(call Package/ffmpeg/Default)
@@ -599,17 +623,18 @@ ifeq ($(BUILD_VARIANT),audio-dec)
 	--enable-small \
 	--enable-gpl \
 	\
-	--disable-programs \
+	--enable-ffmpeg \
+	--enable-ffprobe \
+	--disable-ffplay \
 	--disable-postproc \
-	--disable-swscale \
 	--disable-everything \
-	$(call FFMPEG_ENABLE,decoder,$(FFMPEG_AUDIO_DECODERS) aac dsd_lsbf dsd_msbf dsd_lsbf_planar dsd_msbf_planar png mjpeg) \
-	$(call FFMPEG_ENABLE,encoder,pcm_s16le pcm_s24le pcm_s32le alac flac aac) \
-	$(call FFMPEG_ENABLE,demuxer,$(FFMPEG_AUDIO_DEMUXERS) aac dsf hls mpegps asf flv) \
-	$(call FFMPEG_ENABLE,muxer,pcm_s16le pcm_s24le pcm_s32le wav data ipod flac mp3 ogg adts) \
-	$(call FFMPEG_ENABLE,parser,aac ac3 flac mpegaudio opus vorbis h264 hevc mpeg4video mpegvideo) \
-	$(call FFMPEG_ENABLE,protocol,$(FFMPEG_AUDIO_PROTOCOLS)) \
-	$(call FFMPEG_ENABLE,filter,abuffer aformat abuffersink aresample anull anullsink anullsrc afifo volume) \
+	$(call FFMPEG_ENABLE,decoder,$(FFMPEG_AUDIO_DECODERS) aac dsd_lsbf dsd_msbf dsd_lsbf_planar dsd_msbf_planar png mjpeg webp) \
+	$(call FFMPEG_ENABLE,encoder,pcm_s16le pcm_s24le pcm_s32le alac flac aac mjpeg) \
+	$(call FFMPEG_ENABLE,demuxer,$(FFMPEG_AUDIO_DEMUXERS) aac dsf hls mpegps asf flv image2 image2pipe mjpeg jpeg_pipe png_pipe webp_pipe) \
+	$(call FFMPEG_ENABLE,muxer,pcm_s16le pcm_s24le pcm_s32le wav data ipod mp4 flac mp3 ogg adts image2 image2pipe mjpeg) \
+	$(call FFMPEG_ENABLE,parser,aac ac3 flac mpegaudio opus vorbis h264 hevc mpeg4video mpegvideo mjpeg png webp) \
+	$(call FFMPEG_ENABLE,protocol,$(FFMPEG_AUDIO_PROTOCOLS) pipe) \
+	$(call FFMPEG_ENABLE,filter,abuffer aformat abuffersink aresample anull anullsink anullsrc afifo volume scale format null copy) \
 	--disable-decoder=pcm_bluray,pcm_dvd
 endif
 
@@ -699,9 +724,9 @@ endef
 
 define Build/InstallDev/audio-dec
 	$(call Build/InstallDev/custom,$(1))
-	$(CP) $(PKG_INSTALL_DIR)/usr/include/lib{avfilter,swresample} $(1)/usr/include/
-	$(CP) $(PKG_INSTALL_DIR)/usr/lib/lib{avfilter,swresample}.{a,so*} $(1)/usr/lib/
-	$(CP) $(PKG_INSTALL_DIR)/usr/lib/pkgconfig/lib{avfilter,swresample}.pc $(1)/usr/lib/pkgconfig/
+	$(CP) $(PKG_INSTALL_DIR)/usr/include/lib{avfilter,swresample,swscale} $(1)/usr/include/
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/lib{avfilter,swresample,swscale}.{a,so*} $(1)/usr/lib/
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/pkgconfig/lib{avfilter,swresample,swscale}.pc $(1)/usr/lib/pkgconfig/
 endef
 
 # XXX: attempt at installing "best" dev files available
@@ -734,6 +759,7 @@ define Package/ffmpeg/install
 endef
 
 Package/ffmpeg-custom/install = $(Package/ffmpeg/install)
+Package/ffmpeg-audio/install = $(Package/ffmpeg/install)
 
 define Package/ffprobe/install
 	$(INSTALL_DIR) $(1)/usr/bin
@@ -741,6 +767,7 @@ define Package/ffprobe/install
 endef
 
 Package/ffprobe-custom/install = $(Package/ffprobe/install)
+Package/ffprobe-audio/install = $(Package/ffprobe/install)
 
 define Package/libffmpeg-custom/install
 	$(INSTALL_DIR) $(1)/usr/lib
@@ -774,13 +801,15 @@ endef
 
 define Package/libffmpeg-audio-dec/install
 	$(INSTALL_DIR) $(1)/usr/lib
-	$(CP) $(PKG_INSTALL_DIR)/usr/lib/lib{avcodec,avdevice,avfilter,avformat,avutil,swresample}.so.* $(1)/usr/lib/
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/lib{avcodec,avdevice,avfilter,avformat,avutil,swresample,swscale}.so.* $(1)/usr/lib/
 endef
 
 $(eval $(call BuildPackage,ffmpeg))
 $(eval $(call BuildPackage,ffprobe))
 $(eval $(call BuildPackage,ffmpeg-custom))
 $(eval $(call BuildPackage,ffprobe-custom))
+$(eval $(call BuildPackage,ffmpeg-audio))
+$(eval $(call BuildPackage,ffprobe-audio))
 $(eval $(call BuildPackage,libffmpeg-audio-dec))
 $(eval $(call BuildPackage,libffmpeg-full))
 $(eval $(call BuildPackage,libffmpeg-mini))
